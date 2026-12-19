@@ -1,0 +1,44 @@
+name: Publish map
+
+# Builds the offline Sri Lanka map from OpenStreetMap on the 2nd of each month, or by hand, and
+# publishes it as the latest release of this repository.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 2 2 * *"
+
+permissions:
+  contents: write
+
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install osmium
+        run: pip install "osmium>=3.7"
+      - name: Check the name keys match the app
+        run: python tools/build_map.py --selftest
+      - name: Download Sri Lanka from Geofabrik
+        run: curl -sSfL -o sri-lanka.osm.pbf https://download.geofabrik.de/asia/sri-lanka-latest.osm.pbf
+      - name: Build the map
+        run: |
+          built=$(date -u +%Y%m%d)
+          python tools/build_map.py sri-lanka.osm.pbf sri-lanka.rnxm "$built"
+          gzip -9 -k sri-lanka.rnxm
+          sha=$(sha256sum sri-lanka.rnxm | cut -d' ' -f1)
+          bytes=$(stat -c %s sri-lanka.rnxm)
+          gz=$(stat -c %s sri-lanka.rnxm.gz)
+          printf '{"built": %s, "sha256": "%s", "bytes": %s, "gzipBytes": %s}\n' "$built" "$sha" "$bytes" "$gz" > latest.json
+          cat latest.json
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="map-$(date -u +%Y%m%d-%H%M)"
+          gh release create "$tag" sri-lanka.rnxm.gz latest.json --title "Sri Lanka map $tag" \
+            --notes "Built from OpenStreetMap. Map data (c) OpenStreetMap contributors, ODbL." --latest
