@@ -67,6 +67,27 @@ def key(name):
     return " ".join(ABBREVIATIONS.get(w, w) for w in out)
 
 
+TITLES = {"drive", "sir", "rev", "mr", "mrs", "dr"}
+
+
+def loose(k):
+    """The key without initials and a leading title: "w a silva mawatha" -> "silva mawatha"."""
+    words = [w for w in k.split(" ") if len(w) > 1]
+    while words and words[0] in TITLES:
+        words = words[1:]
+    return " ".join(words) if len(words) >= 2 else ""
+
+
+def variants(name):
+    """A name, and the parts before and inside brackets: "A Road (B Place)" -> A Road, B Place."""
+    out = [name]
+    if "(" in name:
+        before, _, rest = name.partition("(")
+        inside = rest.split(")")[0]
+        out += [before.strip(), inside.strip()]
+    return [v for v in out if v]
+
+
 SELFTEST = [
     ("Kawdana Rd", "kawdana road"),
     ("Dr. E.A. Cooray Mawatha", "drive e a cooray mawatha"),
@@ -74,6 +95,11 @@ SELFTEST = [
     ("Sir Marcus Fernando Mw.", "sir marcus fernando mawatha"),
     ("ගාලු පාර", "ගාලු පාර"),
     ("காலி வீதி", "காலி வீதி"),
+]
+LOOSE_SELFTEST = [
+    ("drive colvin r de silva mawatha", "colvin de silva mawatha"),
+    ("w a silva mawatha", "silva mawatha"),
+    ("galle road", "galle road"),
 ]
 
 
@@ -261,10 +287,13 @@ def build(source, target):
 
     rows = []
     for kind, lat, lon, name in places:
-        k = key(name)
-        if not k:
-            continue
-        rows.append((k, kind, lat, lon, name, "" if kind == KIND_TOWN else area_of(lat, lon)))
+        area = "" if kind == KIND_TOWN else area_of(lat, lon)
+        seen = set()
+        for variant in variants(name):
+            for k in (key(variant), loose(key(variant))):
+                if k and k not in seen:
+                    seen.add(k)
+                    rows.append((k, kind, lat, lon, name, area))
     rows.sort(key=lambda r: (r[0], r[1]))
 
     out = bytearray()
@@ -295,6 +324,8 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--selftest"]:
         for name, expected in SELFTEST:
             assert key(name) == expected, (name, key(name), expected)
+        for k, expected in LOOSE_SELFTEST:
+            assert loose(k) == expected, (k, loose(k), expected)
         print("keys ok")
     else:
         build(sys.argv[1], sys.argv[2])
